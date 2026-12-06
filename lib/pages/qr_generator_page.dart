@@ -39,17 +39,20 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
 
     setState(() {
       _isGenerating = true;
+      _generatedQRBytes = null;
     });
 
     try {
-      final response = await http.post(
-        apiUri('generate-qr'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'text': _textController.text,
-          'type': _selectedType.toLowerCase(),
-        }),
-      );
+      final response = await http
+          .post(
+            apiUri('generate-qr'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'text': _textController.text,
+              'type': _selectedType.toLowerCase(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
 
       final data = jsonDecode(response.body);
       if (response.statusCode != 200) {
@@ -162,7 +165,10 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                               selected: _selectedType == type.name,
                               onSelected: (selected) {
                                 if (selected) {
-                                  setState(() => _selectedType = type.name);
+                                  setState(() {
+                                    _selectedType = type.name;
+                                    _generatedQRBytes = null;
+                                  });
                                   _textController.clear();
                                 }
                               },
@@ -195,6 +201,11 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                     TextField(
                       controller: _textController,
                       maxLines: _selectedType == 'Text' ? 4 : 1,
+                      onChanged: (_) {
+                        if (_generatedQRBytes != null) {
+                          setState(() => _generatedQRBytes = null);
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText: _getHintText(),
                         border: OutlineInputBorder(
@@ -202,7 +213,10 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                         ),
                         suffixIcon: IconButton(
                           icon: Icon(Icons.clear),
-                          onPressed: () => _textController.clear(),
+                          onPressed: () {
+                            _textController.clear();
+                            setState(() => _generatedQRBytes = null);
+                          },
                         ),
                       ),
                     ),

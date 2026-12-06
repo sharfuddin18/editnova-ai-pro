@@ -12,29 +12,36 @@ class _FileScannerPageState extends State<FileScannerPage> {
   final List<ScannedFile> _scannedFiles = [];
 
   Future<void> _pickAndScanFile() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      type: FileType.any,
-    );
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: FileType.any,
+      );
 
-    if (result == null || !mounted) return;
+      if (result == null || !mounted) return;
 
-    setState(() {
-      for (final file in result.files) {
-        _scannedFiles.insert(
-          0,
-          ScannedFile(
-            name: file.name,
-            size: file.size,
-            extension: file.extension ?? 'unknown',
-            isSafe: null,
-            threats: [],
-            scanTime: null,
-            scanDate: DateTime.now(),
-          ),
-        );
-      }
-    });
+      setState(() {
+        for (final file in result.files) {
+          _scannedFiles.insert(
+            0,
+            ScannedFile(
+              name: file.name,
+              size: file.size,
+              extension: file.extension ?? 'unknown',
+              isSafe: null,
+              threats: [],
+              scanTime: null,
+              scanDate: DateTime.now(),
+            ),
+          );
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to select files: $error')));
+    }
   }
 
   void _clearHistory() {

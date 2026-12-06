@@ -49,6 +49,14 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
           defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkModels();
+    });
+  }
+
+  @override
   void dispose() {
     _inputController.dispose();
     super.dispose();
@@ -64,9 +72,9 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
       final sourceReady = await _modelManager.isModelDownloaded(
         _source.language.bcpCode,
       );
-      final targetReady = await _modelManager.isModelDownloaded(
-        _target.language.bcpCode,
-      );
+      final targetReady =
+          _source.language == _target.language ||
+          await _modelManager.isModelDownloaded(_target.language.bcpCode);
       if (!mounted) return;
       setState(() => _modelsReady = sourceReady && targetReady);
     } catch (error) {
@@ -90,9 +98,9 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
       final sourceReady = await _modelManager.isModelDownloaded(
         _source.language.bcpCode,
       );
-      final targetReady = await _modelManager.isModelDownloaded(
-        _target.language.bcpCode,
-      );
+      final targetReady =
+          _source.language == _target.language ||
+          await _modelManager.isModelDownloaded(_target.language.bcpCode);
       final sourceDownloaded =
           sourceReady ||
           await _modelManager.downloadModel(
@@ -100,6 +108,7 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
             isWifiRequired: _wifiOnly,
           );
       final targetDownloaded =
+          _source.language == _target.language ||
           targetReady ||
           await _modelManager.downloadModel(
             _target.language.bcpCode,
@@ -163,8 +172,18 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
       if (!mounted) return;
       setState(() => _error = 'Translation failed: $error');
     } finally {
-      await translator.close();
-      if (mounted) setState(() => _isBusy = false);
+      String? cleanupError;
+      try {
+        await translator.close();
+      } catch (error) {
+        cleanupError = 'Unable to release translator: $error';
+      }
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          if (cleanupError != null && _error == null) _error = cleanupError;
+        });
+      }
     }
   }
 
@@ -190,6 +209,10 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canTranslate =
+        !_isBusy &&
+        _inputController.text.trim().isNotEmpty &&
+        (_modelsReady || _source.language == _target.language);
     return Scaffold(
       appBar: AppBar(title: const Text('Text Translator')),
       body: !_isSupportedPlatform
@@ -280,12 +303,7 @@ class _TextTranslatorPageState extends State<TextTranslatorPage> {
                   ),
                 ),
                 FilledButton.icon(
-                  onPressed:
-                      _isBusy ||
-                          !_modelsReady ||
-                          _inputController.text.trim().isEmpty
-                      ? null
-                      : _translate,
+                  onPressed: canTranslate ? _translate : null,
                   icon: _isBusy
                       ? const SizedBox(
                           width: 18,

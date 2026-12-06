@@ -68,8 +68,19 @@ class _OCRScannerPageState extends State<OCRScannerPage> {
         SnackBar(content: Text('Text recognition failed: $error')),
       );
     } finally {
-      await recognizer.close();
-      if (mounted) setState(() => _isProcessing = false);
+      String? cleanupError;
+      try {
+        await recognizer.close();
+      } catch (error) {
+        cleanupError = 'Unable to release text recognizer: $error';
+      }
+      if (mounted) {
+        setState(() => _isProcessing = false);
+        if (cleanupError != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(cleanupError)));
+        }
+      }
     }
   }
 

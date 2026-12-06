@@ -108,7 +108,7 @@ class _ToolsPageState extends State<ToolsPage>
               _toolTile(
                 icon: Icons.text_snippet,
                 title: 'Text utilities',
-                subtitle: 'Base64, JSON, regex matches, and placeholder text.',
+                subtitle: 'Base64, JSON, regex matches, and Lorem Ipsum.',
                 onTap: () => _openPage(const TextUtilitiesPage()),
               ),
               _toolTile(
