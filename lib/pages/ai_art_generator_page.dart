@@ -58,14 +58,16 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
     });
 
     try {
-      final response = await http.post(
-        apiUri('generate-art'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'description': _promptController.text,
-          'style': _selectedStyle.toLowerCase(),
-        }),
-      );
+      final response = await http
+          .post(
+            apiUri('generate-art'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'description': _promptController.text,
+              'style': _selectedStyle.toLowerCase(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
 
       final data = jsonDecode(response.body);
       if (response.statusCode != 200) {

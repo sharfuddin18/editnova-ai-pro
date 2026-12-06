@@ -110,11 +110,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _upgradeToPremium() async {
     try {
-      final response = await http.post(
-        apiUri('upgrade-premium'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'plan': 'monthly'}),
-      );
+      final response = await http
+          .post(
+            apiUri('upgrade-premium'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'plan': 'monthly'}),
+          )
+          .timeout(const Duration(seconds: 10));
 
       final data = jsonDecode(response.body);
       if (response.statusCode == 200 &&
