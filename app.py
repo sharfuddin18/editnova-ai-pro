@@ -15,7 +15,12 @@ import qrcode
 load_dotenv()
 
 app = Flask(__name__)
-CORS(app)
+flask_host = os.getenv('FLASK_HOST', '127.0.0.1').strip().lower()
+if flask_host in ('127.0.0.1', 'localhost', '::1'):
+    CORS(app)
+else:
+    allowed_origins = [x.strip() for x in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if x.strip()]
+    CORS(app, resources={r'/api/*': {'origins': allowed_origins}})
 
 # Use environment variables for credentials
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
@@ -156,6 +161,9 @@ def generate_qr():
         return jsonify({"status": "error", "message": str(error)}), 400
     except qrcode.exceptions.DataOverflowError:
         return jsonify({"status": "error", "message": "Content is too long to encode as a QR code."}), 400
+    except Exception:
+        app.logger.exception("Unexpected QR image generation error")
+        return jsonify({"status": "error", "message": "Unable to generate QR code."}), 500
 
     return jsonify({
         "status": "success",
@@ -163,8 +171,15 @@ def generate_qr():
         "mimeType": "image/png",
     })
 
+def _safe_port(raw_val):
+    try:
+        val = int(str(raw_val).strip())
+        return val if 1 <= val <= 65535 else 5001
+    except (TypeError, ValueError):
+        return 5001
+
 if __name__ == '__main__':
     app.run(
         host=os.getenv('FLASK_HOST', '127.0.0.1'),
-        port=int(os.getenv('PORT', '5001')),
+        port=_safe_port(os.getenv('PORT', '5001')),
     )
