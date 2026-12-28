@@ -48,6 +48,10 @@ pip install -r requirements.txt
 python app.py
 
 The Flutter app uses `http://10.0.2.2:5001` for the backend from an Android emulator and `http://localhost:5001` on web and desktop. For a physical device on a trusted local network, start Flask with `FLASK_HOST=0.0.0.0` and set `EDITNOVA_API_BASE_URL` to the development machine's LAN address when building. For deployment, use an HTTPS backend origin, for example `--dart-define=EDITNOVA_API_BASE_URL=https://api.example.com`. Cleartext HTTP is enabled only in Android debug builds.
+
+In Codespaces, the devcontainer installs Flutter and runs `flutter pub get`, then creates `.venv` and installs the Python backend requirements. The container does not provide an Android emulator or device; native app execution requires a separate Android/iOS development environment.
+
+The supported backend is the Flask application in `app.py`. `server.js` is a legacy, non-production stub retained for the Deno lint workflow; it is not used by the Flutter app or Codespaces runtime. Do not use it as an API server.
 📂 Asset Management
 The project utilizes a specific directory structure for branding:
 
