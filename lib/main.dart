@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:editnova/pages/home_page.dart';
 
 void main() {
@@ -39,13 +38,51 @@ class _EditNovaAppState extends State<EditNovaApp> {
     return MaterialApp(
       title: 'EditNova',
       debugShowCheckedModeBanner: false,
-      themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        scaffoldBackgroundColor: Colors.white,
-      ),
-      darkTheme: ThemeData.dark(),
-      home: HomePage(onDarkModeChanged: _setDarkMode),
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
+      home: const StartupGate(),
     );
+  }
+}
+
+class StartupGate extends StatefulWidget {
+  const StartupGate({super.key});
+
+  @override
+  State<StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<StartupGate> {
+  late Future<bool> _sessionCheck;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionCheck = _hasSession();
+  }
+
+  Future<bool> _hasSession() async {
+    final token = await AuthSession.token();
+    return token != null && token.isNotEmpty;
+  }
+
+  void _onAuthenticated() {
+    if (mounted) setState(() => _sessionCheck = Future.value(true));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _sessionCheck,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.data == true) return const HomePage();
+        return AuthPage(onAuthenticated: _onAuthenticated);
+      },    );
   }
 }

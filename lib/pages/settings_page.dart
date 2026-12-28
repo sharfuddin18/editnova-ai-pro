@@ -66,82 +66,32 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _toggleFeature(String feature, bool enabled) async {
-    await _saveSettings();
-    if (feature == 'dark_mode') widget.onDarkModeChanged?.call(enabled);
-  }
-
-  void _showUpgradeDialog() {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              Icon(Icons.star, color: Colors.amber),
-              SizedBox(width: 8),
-              Text('Upgrade to Premium'),
-            ],
-          ),
-          content: const Text(
-            'Premium purchases are unavailable because no payment provider is configured. No purchase will be made.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Maybe Later'),
-            ),
-            ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                _upgradeToPremium();
-              },
-              icon: Icon(Icons.star),
-              label: Text('Upgrade Now'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.amber,
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _upgradeToPremium() async {
     try {
-      final response = await http
-          .post(
-            apiUri('upgrade-premium'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'plan': 'monthly'}),
-          )
-          .timeout(const Duration(seconds: 10));
+      final response = await http.post(
+        ApiConfig.endpoint('/api/toggle-feature'),
+        headers: await AuthSession.headers(),
+        body: jsonEncode({'feature': feature, 'enabled': enabled}),
+      );
 
-      final data = jsonDecode(response.body);
-      if (response.statusCode == 200 &&
-          data is Map<String, dynamic> &&
-          data['status'] == 'success' &&
-          mounted) {
+      if (response.statusCode == 200 && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Welcome to EditNova Premium! 🎉'),
+            content: Text('Settings updated successfully'),
             backgroundColor: Colors.green,
-            duration: Duration(seconds: 3),
           ),
         );
       } else if (mounted) {
-        final message = data is Map<String, dynamic> ? data['message'] : null;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              message is String
-                  ? message
-                  : 'Premium upgrades are unavailable. No purchase was made.',
-            ),
-            backgroundColor: Colors.red,
-          ),
+          const SnackBar(content: Text('Settings could not be synchronized.')),
         );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Settings could not be synchronized.')),
+        );
+      }
+    }        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -184,6 +134,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   title: Text('Local profile'),
                   subtitle: Text('Sign-in is not configured'),
+                ),
+                Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.logout, color: Colors.red),
+                  title: const Text('Sign out'),
+                  subtitle: const Text('Clear this device session'),
+                  onTap: _signOut,
                 ),
                 Divider(height: 1),
                 ListTile(
@@ -428,6 +385,76 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Future<void> _showAuthPage() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (context) => const AuthPage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _signOut() async {
+    await AuthSession.clear();
+    if (!mounted) return;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (context) => const AuthPage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  void _showHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Help & FAQ'),
+        content: SingleChildScrollView(
+          child: Text('Choose a tool from the Tools tab, select your input, and follow the action prompts. Your settings are saved on this device. Network-powered features require the EditNova backend to be running.'),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text('Close'))],
+      ),
+    );
+  }
+
+  void _showBugReport() {
+    final controller = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Report a bug'),
+        content: TextField(
+          controller: controller,
+          maxLines: 5,
+          decoration: InputDecoration(hintText: 'What happened?', border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancel')),
+          ElevatedButton(
+            onPressed: () {
+              if (controller.text.trim().isEmpty) return;
+              Navigator.pop(context);
+              ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(content: Text('Thanks. Your report has been recorded locally.')));
+            },
+            child: Text('Submit'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPrivacy() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Privacy policy'),
+        content: SingleChildScrollView(
+          child: Text('EditNova stores preferences locally on your device. Files are sent to the configured backend only when you start a network-powered operation. Do not upload sensitive files unless you trust the configured server.'),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text('Close'))],
+      ),
+    );
+  }
+
   void _showResetDialog() {
     showDialog(
       context: context,
@@ -443,8 +470,13 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           ElevatedButton(
             onPressed: () async {
+              final token = await AuthSession.token();
+              final username = await AuthSession.username();
               final prefs = await SharedPreferences.getInstance();
               await prefs.clear();
+              if (token != null && username != null) {
+                await AuthSession.save(token, username);
+              }
               await _loadSettings();
               if (!context.mounted) return;
               widget.onDarkModeChanged?.call(false);

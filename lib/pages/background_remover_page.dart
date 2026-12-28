@@ -95,10 +95,21 @@ class _BackgroundRemoverPageState extends State<BackgroundRemoverPage> {
         title: const Text('Flat Background Remover'),
         actions: [
           IconButton(
-            tooltip: 'Save transparent PNG',
-            icon: const Icon(Icons.download),
-            onPressed: _processedBytes == null ? null : _saveImage,
-          ),
+            icon: Icon(Icons.download),
+            onPressed: _processedImage != null
+                ? () async {
+                    final processedImage = _processedImage;
+                    if (processedImage == null) return;
+                    final directory = await getApplicationDocumentsDirectory();
+                    final path = '${directory.path}/editnova_no_background_${DateTime.now().millisecondsSinceEpoch}.png';
+                    await File(path).writeAsBytes(await processedImage.readAsBytes());
+                    if (!mounted) return;
+                    final messenger = ScaffoldMessenger.of(this.context);
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Image saved to $path')),
+                    );
+                  }
+                : null,          ),
         ],
       ),
       body: SingleChildScrollView(

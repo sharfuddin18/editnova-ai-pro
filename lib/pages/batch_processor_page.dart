@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:file_picker/file_picker.dart';
 
-import '../utils/batch_image_processing.dart';
-
+import '../network/api_config.dart';
 class BatchProcessorPage extends StatefulWidget {
   const BatchProcessorPage({super.key});
 
@@ -18,20 +17,38 @@ class _BatchProcessorPageState extends State<BatchProcessorPage> {
   bool _isProcessing = false;
   String? _status;
 
-  Future<void> _selectImages() async {
+  Future<void> _chooseFiles() async {
+    final result = await FilePicker.platform.pickFiles(allowMultiple: true, type: FileType.any);
+    if (result != null) setState(() { _files = result.files; _status = ''; });
+  }
+
+  Future<void> _process() async {
+    if (_files.isEmpty) { _notify('Choose at least one file first.'); return; }
+    final authHeaders = await AuthSession.authorizationHeaders();
+    if (!authHeaders.containsKey('Authorization')) {
+      _notify('Sign in before starting a batch job.');
+      return;
+    }
+    setState(() => _loading = true);
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        allowMultiple: true,
-        withData: true,
-      );
-      if (!mounted || result == null) return;
-      setState(() {
-        _files = result.files;
-        _status = _files.isEmpty ? null : '${_files.length} image(s) selected';
-      });
-    } catch (error) {
-      if (!mounted) return;
+      final fileIds = <String>[];
+      for (final file in _files) {
+        final upload = http.MultipartRequest('POST', ApiConfig.endpoint('/api/upload-image'));
+        upload.headers.addAll(authHeaders);
+        if (file.path != null) {
+          upload.files.add(await http.MultipartFile.fromPath('file', file.path!));
+        } else if (file.bytes != null) {
+          upload.files.add(http.MultipartFile.fromBytes('file', file.bytes!, filename: file.name));
+        } else {
+          throw Exception('File bytes unavailable');
+        }
+        final uploadResponse = await http.Response.fromStream(await upload.send());
+        if (uploadResponse.statusCode != 200) throw Exception('Upload failed');
+        fileIds.add((jsonDecode(uploadResponse.body) as Map<String, dynamic>)['imageId'].toString());
+      }
+      final response = await http.post(ApiConfig.endpoint('/api/batch-process'), headers: {'Content-Type': 'application/json', ...authHeaders}, body: jsonEncode({'fileIds': fileIds, 'operation': _operation}));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200) throw Exception(data['message']);      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Unable to select images: $error')),
       );
@@ -95,88 +112,17 @@ class _BatchProcessorPageState extends State<BatchProcessorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Batch Image Processor')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Images'),
-            subtitle: Text('${_files.length} selected'),
-            trailing: IconButton(
-              tooltip: 'Select images',
-              onPressed: _isProcessing ? null : _selectImages,
-              icon: const Icon(Icons.add_photo_alternate),
-            ),
-          ),
-          for (final file in _files.take(8))
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.image_outlined),
-              title: Text(
-                file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text('${(file.size / 1024).toStringAsFixed(1)} KB'),
-            ),
-          if (_files.length > 8) Text('And ${_files.length - 8} more image(s)'),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            value: _maxDimension,
-            decoration: const InputDecoration(
-              labelText: 'Maximum image dimension',
-              border: OutlineInputBorder(),
-            ),
-            items: const [1024, 1600, 2048, 4096]
-                .map(
-                  (value) =>
-                      DropdownMenuItem(value: value, child: Text('$value px')),
-                )
-                .toList(),
-            onChanged: _isProcessing
-                ? null
-                : (value) {
-                    if (value != null) setState(() => _maxDimension = value);
-                  },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            value: _format,
-            decoration: const InputDecoration(
-              labelText: 'Output format',
-              border: OutlineInputBorder(),
-            ),
-            items: const ['PNG', 'JPEG']
-                .map(
-                  (value) => DropdownMenuItem(value: value, child: Text(value)),
-                )
-                .toList(),
-            onChanged: _isProcessing
-                ? null
-                : (value) {
-                    if (value != null) setState(() => _format = value);
-                  },
-          ),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: _files.isEmpty || _isProcessing ? null : _processImages,
-            icon: _isProcessing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.transform),
-            label: Text(_isProcessing ? 'Processing...' : 'Process images'),
-          ),
-          if (_status != null) ...[
-            const SizedBox(height: 12),
-            Text(_status!, textAlign: TextAlign.center),
-          ],
-        ],
-      ),
-    );
-  }
+    return Scaffold(appBar: AppBar(title: const Text('Batch Processor')), body: ListView(padding: const EdgeInsets.all(20), children: [
+      Text('Process a whole set at once', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 8),
+      const Text('Queue multiple files for a single operation and keep the workflow moving.'),
+      const SizedBox(height: 24),
+      DropdownButtonFormField<String>(initialValue: _operation, decoration: const InputDecoration(labelText: 'Operation'), items: const [DropdownMenuItem(value: 'enhance', child: Text('Enhance')), DropdownMenuItem(value: 'resize', child: Text('Resize'))], onChanged: (value) { if (value != null) setState(() => _operation = value); }),
+      const SizedBox(height: 16),
+      OutlinedButton.icon(onPressed: _loading ? null : _chooseFiles, icon: const Icon(Icons.folder_open), label: Text(_files.isEmpty ? 'Choose files' : '${_files.length} files selected')),
+      ..._files.map((file) => ListTile(dense: true, leading: const Icon(Icons.insert_drive_file_outlined), title: Text(file.name), subtitle: Text('${file.size} bytes'))),
+      const SizedBox(height: 16),
+      FilledButton.icon(onPressed: _loading ? null : _process, icon: _loading ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.play_arrow), label: Text(_loading ? 'Queueing...' : 'Start batch job')),
+      if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 20), child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(_status)))),
+    ]));  }
 }

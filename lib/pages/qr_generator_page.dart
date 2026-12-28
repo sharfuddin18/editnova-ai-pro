@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
-import 'dart:typed_data';
-
-import 'package:file_picker/file_picker.dart';
-
-import '../network/api_config.dart';
+import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';import '../network/api_config.dart';
 
 class QRGeneratorPage extends StatefulWidget {
   const QRGeneratorPage({super.key});
@@ -20,6 +18,26 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
   String _selectedType = 'URL';
   Uint8List? _generatedQRBytes;
   bool _isGenerating = false;
+  List<String> _history = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _history = prefs.getStringList('qrHistory') ?? []);
+  }
+
+  Future<void> _saveHistory(String value) async {
+    final updated = [value, ..._history.where((item) => item != value)].take(20).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('qrHistory', updated);
+    if (mounted) setState(() => _history = updated);
+  }
 
   final List<QRType> _qrTypes = [
     QRType('URL', Icons.link, 'Website or link'),
@@ -54,11 +72,22 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
           )
           .timeout(const Duration(seconds: 20));
 
-      final data = jsonDecode(response.body);
-      if (response.statusCode != 200) {
-        final message = data is Map<String, dynamic> ? data['message'] : null;
-        throw Exception(message is String ? message : 'QR generation failed.');
-      }
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (!mounted) return;
+        setState(() {
+          _generatedQRId = data['qrId'];
+        });
+        await _saveHistory(_textController.text.trim());
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('QR code generated successfully!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        throw Exception('QR generation failed: ${response.statusCode}');      }
       final encodedImage = data is Map<String, dynamic>
           ? data['imageData']
           : null;
@@ -115,11 +144,29 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
     }
   }
 
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
-  }
+  Future<void> _downloadQR() async {
+    if (_textController.text.trim().isEmpty) return;
+    try {
+      final painter = QrPainter(
+        data: _textController.text.trim(),
+        version: QrVersions.auto,
+        errorCorrectionLevel: QrErrorCorrectLevel.M,
+      );
+      final imageData = await painter.toImageData(1024);
+      if (imageData == null) throw Exception('Could not render QR code');
+      final directory = await getApplicationDocumentsDirectory();
+      final path = '${directory.path}/editnova_qr_${DateTime.now().millisecondsSinceEpoch}.png';
+      await File(path).writeAsBytes(imageData.buffer.asUint8List());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('QR code saved to $path')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the QR code.')),
+      );
+    }  }
 
   @override
   Widget build(BuildContext context) {
@@ -348,6 +395,90 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
       default:
         return 'Enter content here...';
     }
+  }
+
+  void _showQRHistory() {
+    showModalBottomSheet(
+      context: context,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => Container(
+        padding: EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'QR Code History',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(height: 16),
+            if (_history.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No QR codes generated yet.'),
+              )
+            else
+              ..._history.map(
+                (value) => ListTile(
+                  leading: const Icon(Icons.qr_code, color: Colors.indigo),
+                  title: Text(value),
+                  subtitle: const Text('Saved on this device'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: () => _showHistoryActions(value),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showHistoryActions(String value) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: Icon(Icons.copy),
+              title: Text('Use this content'),
+              onTap: () {
+                _textController.text = value;
+                Navigator.pop(context);
+                ScaffoldMessenger.of(this.context).showSnackBar(
+                  SnackBar(content: Text('Loaded "$value"')),
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.delete_outline),
+              title: Text('Remove from history'),
+              onTap: () {
+                Navigator.pop(context);
+                _removeFromHistory(value);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _removeFromHistory(String value) async {
+    final updated = _history.where((item) => item != value).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('qrHistory', updated);
+    if (!mounted) return;
+    setState(() => _history = updated);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Removed from history')),
+    );
   }
 }
 

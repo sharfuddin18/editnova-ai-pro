@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-
+import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
-
-import '../network/api_config.dart';
+import 'dart:io';import '../network/api_config.dart';
 
 class AIArtGeneratorPage extends StatefulWidget {
   const AIArtGeneratorPage({super.key});
@@ -17,8 +17,8 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
   final TextEditingController _promptController = TextEditingController();
   String _selectedStyle = 'Abstract';
   bool _isGenerating = false;
-  String? _generatedArtUrl;
-  late AnimationController _generateController;
+  String? _generatedArtId;
+  String? _generatedImageUrl;  late AnimationController _generateController;
   late AnimationController _pulseController;
 
   final List<ArtStyle> _artStyles = [
@@ -69,12 +69,29 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
           )
           .timeout(const Duration(seconds: 30));
 
-      final data = jsonDecode(response.body);
-      if (response.statusCode != 200) {
-        final message = data is Map<String, dynamic> ? data['message'] : null;
-        throw Exception(
-          message is String ? message : 'Artwork generation failed.',
-        );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final imageUrl = data['imageUrl']?.toString();
+        if (imageUrl == null || imageUrl.isEmpty) {
+          throw const FormatException('The provider returned no artwork.');
+        }
+
+        if (!mounted) return;
+
+        setState(() {
+          _generatedArtId = data['artId']?.toString();
+          _generatedImageUrl = imageUrl;
+        });
+
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('AI artwork generated successfully! 🎨'),
+            backgroundColor: Colors.green,
+          ),        );
+      } else {
+        throw Exception('Artwork request failed: ${response.statusCode}');
       }
 
       final imageUrl = data is Map<String, dynamic> ? data['imageUrl'] : null;
@@ -389,16 +406,25 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                       SizedBox(
                         width: double.infinity,
                         height: 300,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Colors.purple.shade100,
+                              Colors.pink.shade100
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
                         child: Image.network(
-                          _generatedArtUrl!,
-                          fit: BoxFit.contain,
+                          _generatedImageUrl!,
+                          fit: BoxFit.cover,
                           errorBuilder: (context, error, stackTrace) =>
                               const Center(
-                                child: Text(
-                                  'The artwork image could not be loaded.',
-                                ),
-                              ),
-                        ),
+                            child: Text('Generated artwork could not be loaded.'),
+                          ),                        ),
                       ),
                       SizedBox(height: 16),
                       ElevatedButton.icon(
@@ -417,10 +443,41 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
     );
   }
 
+  Future<void> _saveArtwork() async {
+    if (_generatedImageUrl == null) return;
+    try {
+      final response = await http.get(Uri.parse(_generatedImageUrl!));
+      if (response.statusCode != 200) {
+        throw Exception('Artwork download failed');
+      }
+      final directory = await getApplicationDocumentsDirectory();
+      final path = '${directory.path}/editnova_art_${DateTime.now().millisecondsSinceEpoch}.png';
+      await File(path).writeAsBytes(response.bodyBytes);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Artwork saved to $path')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the artwork.')),
+      );
+    }
+  }
+
+  Future<void> _shareArtwork() async {
+    if (_generatedImageUrl == null) return;
+    await Clipboard.setData(ClipboardData(text: _generatedImageUrl!));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Artwork link copied to the clipboard.')),
+    );
+  }
+
   void _regenerateArt() {
     setState(() {
-      _generatedArtUrl = null;
-    });
+      _generatedArtId = null;
+      _generatedImageUrl = null;    });
     _generateArt();
   }
 }

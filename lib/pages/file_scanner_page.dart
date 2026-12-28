@@ -20,28 +20,29 @@ class _FileScannerPageState extends State<FileScannerPage> {
 
       if (result == null || !mounted) return;
 
-      setState(() {
-        for (final file in result.files) {
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        setState(() {
           _scannedFiles.insert(
-            0,
-            ScannedFile(
-              name: file.name,
-              size: file.size,
-              extension: file.extension ?? 'unknown',
-              isSafe: null,
-              threats: [],
-              scanTime: null,
-              scanDate: DateTime.now(),
-            ),
-          );
-        }
-      });
-    } catch (error) {
+              0,
+              ScannedFile(
+                name: file.name,
+                size: file.size,
+                extension: file.extension ?? 'unknown',
+                isSafe: data['safe'] as bool?,
+                threats: List<String>.from(data['threats'] ?? []),
+                scanTime: data['scanTime'] ?? 1.0,
+                scanDate: DateTime.now(),
+              ));
+        });
+      } else {
+        throw Exception('Scan failed with status ${response.statusCode}');
+      }
+    } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Unable to select files: $error')));
-    }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not scan ${file.name}. Check the backend connection.')),
+      );    }
   }
 
   void _clearHistory() {
@@ -199,25 +200,24 @@ class _FileScannerPageState extends State<FileScannerPage> {
                                   Container(
                                     padding: EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: file.isSafe == null
-                                          ? Colors.amber.withValues(alpha: 0.1)
+                                        color: file.isSafe == null
+                                          ? Colors.grey.withValues(alpha: 0.1)
                                           : file.isSafe!
-                                          ? Colors.green.withValues(alpha: 0.1)
-                                          : Colors.red.withValues(alpha: 0.1),
+                                            ? Colors.green.withValues(alpha: 0.1)
+                                            : Colors.red.withValues(alpha: 0.1),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Icon(
-                                      file.isSafe == null
+                                        file.isSafe == null
                                           ? Icons.help_outline
                                           : file.isSafe!
-                                          ? Icons.verified_user
-                                          : Icons.warning,
-                                      color: file.isSafe == null
-                                          ? Colors.amber
+                                            ? Icons.verified_user
+                                            : Icons.warning,
+                                        color: file.isSafe == null
+                                          ? Colors.grey
                                           : file.isSafe!
-                                          ? Colors.green
-                                          : Colors.red,
-                                      size: 24,
+                                            ? Colors.green
+                                            : Colors.red,                                      size: 24,
                                     ),
                                   ),
                                   SizedBox(width: 12),
@@ -270,19 +270,17 @@ class _FileScannerPageState extends State<FileScannerPage> {
                                     children: [
                                       Text(
                                         file.isSafe == null
-                                            ? 'UNVERIFIED'
-                                            : file.isSafe!
-                                            ? 'SAFE'
+                                          ? 'NOT SCANNED'
+                                          : file.isSafe!                                            ? 'SAFE'
                                             : 'THREAT',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
-                                          color: file.isSafe == null
-                                              ? Colors.amber
+                                            color: file.isSafe == null
+                                              ? Colors.grey
                                               : file.isSafe!
-                                              ? Colors.green
-                                              : Colors.red,
-                                        ),
+                                                ? Colors.green
+                                                : Colors.red,                                        ),
                                       ),
                                       Text(
                                         file.scanTime == null
