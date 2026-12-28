@@ -3,8 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
-import 'dart:io';
-import '../network/api_config.dart';
+import 'dart:io';import '../network/api_config.dart';
 
 class AIArtGeneratorPage extends StatefulWidget {
   const AIArtGeneratorPage({super.key});
@@ -19,8 +18,7 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
   String _selectedStyle = 'Abstract';
   bool _isGenerating = false;
   String? _generatedArtId;
-  String? _generatedImageUrl;
-  late AnimationController _generateController;
+  String? _generatedImageUrl;  late AnimationController _generateController;
   late AnimationController _pulseController;
 
   final List<ArtStyle> _artStyles = [
@@ -60,14 +58,16 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
     });
 
     try {
-      final response = await http.post(
-        ApiConfig.endpoint('/api/generate-art'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'description': _promptController.text,
-          'style': _selectedStyle.toLowerCase(),
-        }),
-      );
+      final response = await http
+          .post(
+            apiUri('generate-art'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'description': _promptController.text,
+              'style': _selectedStyle.toLowerCase(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -89,17 +89,38 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
           const SnackBar(
             content: Text('AI artwork generated successfully! 🎨'),
             backgroundColor: Colors.green,
-          ),
-        );
+          ),        );
       } else {
         throw Exception('Artwork request failed: ${response.statusCode}');
       }
+
+      final imageUrl = data is Map<String, dynamic> ? data['imageUrl'] : null;
+      final uri = imageUrl is String ? Uri.tryParse(imageUrl) : null;
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        throw const FormatException(
+          'The AI service did not return a valid artwork image.',
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _generatedArtUrl = imageUrl;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('AI artwork generated successfully.'),
+          backgroundColor: Colors.green,
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to generate artwork'),
+        SnackBar(
+          content: Text(
+            'Unable to generate artwork: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
         ),
       );
     } finally {
@@ -120,16 +141,12 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
       appBar: AppBar(
         title: Text(
           'AI Art Generator',
-          style:
-              TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontWeight: FontWeight.bold,
+          ),
         ),
         backgroundColor: Colors.purple,
-        actions: [
-          IconButton(
-            icon: Icon(Icons.palette),
-            onPressed: () => _showArtGallery(),
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         padding: EdgeInsets.all(16),
@@ -216,8 +233,7 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                       controller: _promptController,
                       maxLines: 3,
                       decoration: InputDecoration(
-                        hintText:
-                            'e.g., A majestic mountain landscape with flowing waterfalls and vibrant sunset colors...',
+                        hintText: 'e.g., A majestic mountain landscape with flowing waterfalls and vibrant sunset colors...',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -231,23 +247,28 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                     Wrap(
                       spacing: 8,
                       runSpacing: 4,
-                      children: [
-                        'Fantasy castle',
-                        'Cyberpunk city',
-                        'Peaceful garden',
-                        'Abstract colors',
-                        'Ocean waves',
-                        'Space nebula'
-                      ]
-                          .map((prompt) => GestureDetector(
-                                onTap: () => _promptController.text = prompt,
-                                child: Chip(
-                                  label: Text(prompt,
-                                      style: TextStyle(fontSize: 10)),
-                                  backgroundColor: Colors.purple.shade100,
+                      children:
+                          [
+                                'Fantasy castle',
+                                'Cyberpunk city',
+                                'Peaceful garden',
+                                'Abstract colors',
+                                'Ocean waves',
+                                'Space nebula',
+                              ]
+                              .map(
+                                (prompt) => GestureDetector(
+                                  onTap: () => _promptController.text = prompt,
+                                  child: Chip(
+                                    label: Text(
+                                      prompt,
+                                      style: TextStyle(fontSize: 10),
+                                    ),
+                                    backgroundColor: Colors.purple.shade100,
+                                  ),
                                 ),
-                              ))
-                          .toList(),
+                              )
+                              .toList(),
                     ),
                   ],
                 ),
@@ -353,10 +374,7 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                     : Icon(Icons.auto_awesome),
                 label: Text(
                   _isGenerating ? 'Generating Artwork...' : 'Generate AI Art',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.purple,
@@ -371,7 +389,7 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
             SizedBox(height: 16),
 
             // Generated Artwork Display
-            if (_generatedArtId != null) ...[
+            if (_generatedArtUrl != null) ...[
               Card(
                 child: Padding(
                   padding: EdgeInsets.all(16),
@@ -385,7 +403,7 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                         ),
                       ),
                       SizedBox(height: 16),
-                      Container(
+                      SizedBox(
                         width: double.infinity,
                         height: 300,
                         decoration: BoxDecoration(
@@ -406,41 +424,13 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
                           errorBuilder: (context, error, stackTrace) =>
                               const Center(
                             child: Text('Generated artwork could not be loaded.'),
-                          ),
-                        ),
+                          ),                        ),
                       ),
                       SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: () => _saveArtwork(),
-                            icon: Icon(Icons.save),
-                            label: Text('Save'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                          ElevatedButton.icon(
-                            onPressed: () => _shareArtwork(),
-                            icon: Icon(Icons.share),
-                            label: Text('Share'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                          ElevatedButton.icon(
-                            onPressed: () => _regenerateArt(),
-                            icon: Icon(Icons.refresh),
-                            label: Text('Retry'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.orange,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                        ],
+                      ElevatedButton.icon(
+                        onPressed: _regenerateArt,
+                        icon: Icon(Icons.refresh),
+                        label: Text('Generate Again'),
                       ),
                     ],
                   ),
@@ -487,85 +477,8 @@ class _AIArtGeneratorPageState extends State<AIArtGeneratorPage>
   void _regenerateArt() {
     setState(() {
       _generatedArtId = null;
-      _generatedImageUrl = null;
-    });
+      _generatedImageUrl = null;    });
     _generateArt();
-  }
-
-  void _showArtGallery() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.7,
-        maxChildSize: 0.9,
-        minChildSize: 0.5,
-        builder: (context, scrollController) => Container(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              SizedBox(height: 16),
-              Text(
-                'AI Art Gallery',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 16),
-              Expanded(
-                child: GridView.builder(
-                  controller: scrollController,
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 8,
-                    mainAxisSpacing: 8,
-                  ),
-                  itemCount: 8,
-                  itemBuilder: (context, index) => Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.primaries[index % Colors.primaries.length]
-                              .shade200,
-                          Colors.primaries[index % Colors.primaries.length]
-                              .shade400,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.image, size: 40, color: Colors.white),
-                          SizedBox(height: 8),
-                          Text(
-                            'Artwork #${index + 1}',
-                            style: TextStyle(color: Colors.white, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 

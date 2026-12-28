@@ -1,4 +1,4 @@
 flask
 flask-cors
 python-dotenv
-Pillow
+qrcode[pil]>=7.4,<8.0

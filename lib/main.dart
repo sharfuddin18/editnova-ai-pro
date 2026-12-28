@@ -1,15 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:editnova/network/auth_session.dart';
-import 'package:editnova/pages/auth_page.dart';
 import 'package:editnova/pages/home_page.dart';
-import 'package:editnova/utils/theme.dart';
 
 void main() {
   runApp(const EditNovaApp());
 }
 
-class EditNovaApp extends StatelessWidget {
+class EditNovaApp extends StatefulWidget {
   const EditNovaApp({super.key});
+
+  @override
+  State<EditNovaApp> createState() => _EditNovaAppState();
+}
+
+class _EditNovaAppState extends State<EditNovaApp> {
+  bool _darkMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadThemePreference();
+  }
+
+  Future<void> _loadThemePreference() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => _darkMode = preferences.getBool('darkMode') ?? false);
+  }
+
+  Future<void> _setDarkMode(bool enabled) async {
+    setState(() => _darkMode = enabled);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setBool('darkMode', enabled);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +83,6 @@ class _StartupGateState extends State<StartupGate> {
         }
         if (snapshot.data == true) return const HomePage();
         return AuthPage(onAuthenticated: _onAuthenticated);
-      },
-    );
+      },    );
   }
 }

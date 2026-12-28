@@ -4,8 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:path_provider/path_provider.dart';
 import 'dart:convert';
 import 'dart:io';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../network/api_config.dart';
+import 'package:shared_preferences/shared_preferences.dart';import '../network/api_config.dart';
 
 class QRGeneratorPage extends StatefulWidget {
   const QRGeneratorPage({super.key});
@@ -17,7 +16,7 @@ class QRGeneratorPage extends StatefulWidget {
 class _QRGeneratorPageState extends State<QRGeneratorPage> {
   final TextEditingController _textController = TextEditingController();
   String _selectedType = 'URL';
-  String? _generatedQRId;
+  Uint8List? _generatedQRBytes;
   bool _isGenerating = false;
   List<String> _history = [];
 
@@ -49,33 +48,29 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
     QRType('SMS', Icons.sms, 'SMS message'),
   ];
 
-  @override
-  void dispose() {
-    _textController.dispose();
-    super.dispose();
-  }
-
   Future<void> _generateQR() async {
     if (_textController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Please enter some content')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Please enter some content')));
       return;
     }
 
     setState(() {
       _isGenerating = true;
+      _generatedQRBytes = null;
     });
 
     try {
-      final response = await http.post(
-        ApiConfig.endpoint('/api/generate-qr'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'text': _textController.text,
-          'type': _selectedType.toLowerCase(),
-        }),
-      );
+      final response = await http
+          .post(
+            apiUri('generate-qr'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'text': _textController.text,
+              'type': _selectedType.toLowerCase(),
+            }),
+          )
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -92,12 +87,26 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
           ),
         );
       } else {
-        throw Exception('QR generation failed: ${response.statusCode}');
+        throw Exception('QR generation failed: ${response.statusCode}');      }
+      final encodedImage = data is Map<String, dynamic>
+          ? data['imageData']
+          : null;
+      if (encodedImage is! String) {
+        throw const FormatException('The QR service returned no image.');
       }
+      final imageBytes = base64Decode(encodedImage);
+      if (!mounted) return;
+      setState(() => _generatedQRBytes = imageBytes);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('QR code generated.')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to generate QR code')),
+        SnackBar(
+          content: Text(
+            'Unable to generate QR code: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
       );
     } finally {
       if (mounted) {
@@ -108,32 +117,31 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
     }
   }
 
-  void _shareQR() {
-    if (_textController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Generate a QR code before sharing it.')),
+  Future<void> _saveQR() async {
+    final bytes = _generatedQRBytes;
+    if (bytes == null) return;
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save QR code',
+        fileName: 'editnova-qr.png',
+        bytes: bytes,
       );
-      return;
-    }
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Share QR content'),
-        content: SelectableText(_textController.text.trim()),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text('Close')),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(this.context).showSnackBar(
-                SnackBar(content: Text('QR content is ready to share.')),
-              );
-            },
-            child: Text('Done'),
+      if (!mounted || (path == null && !kIsWeb)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            path == null
+                ? 'QR code download started.'
+                : 'QR code saved to $path',
           ),
-        ],
-      ),
-    );
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to save QR code: $error')));
+    }
   }
 
   Future<void> _downloadQR() async {
@@ -158,8 +166,7 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not save the QR code.')),
       );
-    }
-  }
+    }  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,16 +174,12 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
       appBar: AppBar(
         title: Text(
           'QR Code Generator',
-          style:
-              TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontFamily: 'Montserrat',
+            fontWeight: FontWeight.bold,
+          ),
         ),
         backgroundColor: Colors.indigo,
-        actions: [
-          IconButton(
-            icon: Icon(Icons.history),
-            onPressed: () => _showQRHistory(),
-          ),
-        ],
       ),
       body: SingleChildScrollView(
         padding: EdgeInsets.all(16),
@@ -202,17 +205,22 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                       spacing: 8,
                       runSpacing: 8,
                       children: _qrTypes
-                          .map((type) => ChoiceChip(
-                                avatar: Icon(type.icon, size: 18),
-                                label: Text(type.name),
-                                selected: _selectedType == type.name,
-                                onSelected: (selected) {
-                                  if (selected) {
-                                    setState(() => _selectedType = type.name);
-                                    _textController.clear();
-                                  }
-                                },
-                              ))
+                          .map(
+                            (type) => ChoiceChip(
+                              avatar: Icon(type.icon, size: 18),
+                              label: Text(type.name),
+                              selected: _selectedType == type.name,
+                              onSelected: (selected) {
+                                if (selected) {
+                                  setState(() {
+                                    _selectedType = type.name;
+                                    _generatedQRBytes = null;
+                                  });
+                                  _textController.clear();
+                                }
+                              },
+                            ),
+                          )
                           .toList(),
                     ),
                   ],
@@ -240,6 +248,11 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                     TextField(
                       controller: _textController,
                       maxLines: _selectedType == 'Text' ? 4 : 1,
+                      onChanged: (_) {
+                        if (_generatedQRBytes != null) {
+                          setState(() => _generatedQRBytes = null);
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText: _getHintText(),
                         border: OutlineInputBorder(
@@ -247,7 +260,10 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                         ),
                         suffixIcon: IconButton(
                           icon: Icon(Icons.clear),
-                          onPressed: () => _textController.clear(),
+                          onPressed: () {
+                            _textController.clear();
+                            setState(() => _generatedQRBytes = null);
+                          },
                         ),
                       ),
                     ),
@@ -260,13 +276,14 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                             ? SizedBox(
                                 width: 16,
                                 height: 16,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : Icon(Icons.qr_code),
-                        label: Text(_isGenerating
-                            ? 'Generating...'
-                            : 'Generate QR Code'),
+                        label: Text(
+                          _isGenerating ? 'Generating...' : 'Generate QR Code',
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.indigo,
                           foregroundColor: Colors.white,
@@ -285,7 +302,7 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
             SizedBox(height: 16),
 
             // Generated QR Code Display
-            if (_generatedQRId != null) ...[
+            if (_generatedQRBytes != null) ...[
               Card(
                 child: Padding(
                   padding: EdgeInsets.all(16),
@@ -299,45 +316,17 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
                         ),
                       ),
                       SizedBox(height: 16),
-                      Container(
+                      Image.memory(
+                        _generatedQRBytes!,
                         width: 200,
                         height: 200,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          border: Border.all(color: Colors.grey.shade300),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: QrImageView(
-                          data: _textController.text.trim(),
-                          version: QrVersions.auto,
-                          size: 180,
-                          backgroundColor: Colors.white,
-                          errorCorrectionLevel: QrErrorCorrectLevel.M,
-                        ),
+                        fit: BoxFit.contain,
                       ),
                       SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: _shareQR,
-                            icon: Icon(Icons.share),
-                            label: Text('Share'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.green,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                          ElevatedButton.icon(
-                            onPressed: _downloadQR,
-                            icon: Icon(Icons.download),
-                            label: Text('Download'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                            ),
-                          ),
-                        ],
+                      ElevatedButton.icon(
+                        onPressed: _saveQR,
+                        icon: Icon(Icons.download),
+                        label: Text('Save QR Code'),
                       ),
                     ],
                   ),
@@ -400,9 +389,9 @@ class _QRGeneratorPageState extends State<QRGeneratorPage> {
       case 'Phone':
         return '+1234567890';
       case 'WiFi':
-        return 'Network name and password';
+        return 'Network name|password';
       case 'SMS':
-        return 'Phone number and message';
+        return 'Phone number|message';
       default:
         return 'Enter content here...';
     }

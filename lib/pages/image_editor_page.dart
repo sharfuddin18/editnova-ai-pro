@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart';
-import 'package:image/image.dart' as img;
+
+import 'dart:typed_data';
+
+import '../utils/image_adjustments.dart';
 
 class ImageEditorPage extends StatefulWidget {
   const ImageEditorPage({super.key});
@@ -13,7 +15,8 @@ class ImageEditorPage extends StatefulWidget {
 }
 
 class _ImageEditorPageState extends State<ImageEditorPage> {
-  File? _image;
+  Uint8List? _originalImageBytes;
+  Uint8List? _previewImageBytes;
   final ImagePicker _picker = ImagePicker();
   double _brightness = 0.0;
   double _contrast = 0.0;
@@ -93,10 +96,12 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
       0, 0, 0, 1, 0,
     ]);
   }
-
   Future<void> _pickImage(ImageSource source) async {
-    final XFile? image = await _picker.pickImage(source: source);
-    if (image != null) {
+    try {
+      final image = await _picker.pickImage(source: source);
+      if (image == null) return;
+      final bytes = await image.readAsBytes();
+      if (!mounted) return;
       setState(() {
         _image = File(image.path);
         _history
@@ -104,8 +109,72 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
           ..add(const [0.0, 0.0, 0.0]);
         _historyIndex = 0;
         _applyAdjustment(_history.first);
-        _filterColor = Colors.transparent;
-      });
+        _filterColor = Colors.transparent;      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to open image: $error')));
+    }
+  }
+
+  Future<void> _applyAdjustments() async {
+    final bytes = _originalImageBytes;
+    if (bytes == null || _isProcessing) return;
+
+    setState(() => _isProcessing = true);
+    try {
+      final preview = await compute(
+        adjustImageBytes,
+        ImageAdjustmentRequest(
+          bytes: bytes,
+          brightness: 1 + _brightness,
+          contrast: 1 + _contrast,
+          saturation: 1 + _saturation,
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _previewImageBytes = preview);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to process image: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
+  }
+
+  Future<void> _saveImage() async {
+    final bytes = _previewImageBytes;
+    if (bytes == null || _isSaving) return;
+
+    setState(() => _isSaving = true);
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save edited image',
+        fileName: 'editnova-${DateTime.now().millisecondsSinceEpoch}.png',
+        bytes: bytes,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            path != null
+                ? 'Image saved to $path'
+                : kIsWeb
+                ? 'Image download started.'
+                : 'Save canceled.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to save image: $error')));
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -141,33 +210,6 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
     );
   }
 
-  void _showColorPicker() {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text('Pick a color filter'),
-          content: SingleChildScrollView(
-            child: ColorPicker(
-              pickerColor: _filterColor,
-              onColorChanged: (Color color) {
-                setState(() {
-                  _filterColor = color;
-                });
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('Done'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -176,7 +218,11 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         actions: [
           IconButton(
             icon: Icon(Icons.save),
-              onPressed: _image != null ? _saveImage : null,
+            tooltip: 'Save edited image',
+            onPressed:
+                _previewImageBytes != null && !_isProcessing && !_isSaving
+                ? _saveImage
+                : null,
           ),
         ],
       ),
@@ -191,7 +237,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                 border: Border.all(color: Colors.grey),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: _image != null
+              child: _previewImageBytes != null
                   ? ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: ColorFiltered(
@@ -205,25 +251,17 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                             _image!,
                             fit: BoxFit.contain,
                           ),
-                        ),
-                      ),
+                        ),                      ),
                     )
                   : Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.image,
-                            size: 64,
-                            color: Colors.grey,
-                          ),
+                          Icon(Icons.image, size: 64, color: Colors.grey),
                           SizedBox(height: 16),
                           Text(
                             'No image selected',
-                            style: TextStyle(
-                              fontSize: 18,
-                              color: Colors.grey,
-                            ),
+                            style: TextStyle(fontSize: 18, color: Colors.grey),
                           ),
                           SizedBox(height: 16),
                           ElevatedButton(
@@ -255,6 +293,7 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                   _buildSlider('Saturation', _saturation, (value) {
                     _setAdjustment(2, value);
                   }),
+                  if (_isProcessing) const LinearProgressIndicator(),
                   SizedBox(height: 16),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -265,9 +304,11 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
                         label: Text('Add Image'),
                       ),
                       ElevatedButton.icon(
-                        onPressed: _showColorPicker,
-                        icon: Icon(Icons.color_lens),
-                        label: Text('Filter'),
+                        onPressed: _originalImageBytes == null || _isProcessing
+                            ? null
+                            : _applyAdjustments,
+                        icon: Icon(Icons.tune),
+                        label: Text('Apply adjustments'),
                       ),
                     ],
                   ),
@@ -300,7 +341,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
   }
 
   Widget _buildSlider(
-      String label, double value, ValueChanged<double> onChanged) {
+    String label,
+    double value,
+    ValueChanged<double> onChanged,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -311,36 +355,10 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
           max: 1.0,
           divisions: 20,
           label: value.toStringAsFixed(1),
-          onChanged: onChanged,
+          onChanged: _isProcessing ? null : onChanged,
+          onChangeEnd: _isProcessing ? null : (_) => _applyAdjustments(),
         ),
       ],
     );
-  }
-
-  Future<void> _saveImage() async {
-    if (_image == null) return;
-    try {
-      final directory = await getApplicationDocumentsDirectory();
-      final path = '${directory.path}/editnova_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final source = img.decodeImage(await _image!.readAsBytes());
-      if (source == null) throw const FormatException('Unsupported image');
-      final edited = img.adjustColor(
-        source,
-        brightness: _brightness * 100,
-        contrast: _contrast * 100,
-        saturation: _saturation * 100,
-      );
-      await File(path).writeAsBytes(img.encodeJpg(edited, quality: 92));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Exported image to $path')),
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not export the image.')),
-        );
-      }
-    }
   }
 }

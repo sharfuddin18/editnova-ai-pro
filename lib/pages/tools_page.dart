@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import 'dart:math';
-import '../pages/qr_generator_page.dart';
+
 import '../pages/ai_art_generator_page.dart';
-import '../pages/poster_creator_page.dart';
-import '../pages/text_translator_page.dart';
+import '../pages/batch_processor_page.dart';
+import '../pages/image_color_picker_page.dart';
 import '../pages/ocr_scanner_page.dart';
-import '../network/api_config.dart';
+import '../pages/password_generator_page.dart';
+import '../pages/poster_creator_page.dart';
+import '../pages/qr_generator_page.dart';
+import '../pages/text_translator_page.dart';
+import '../pages/text_utilities_page.dart';
+import '../pages/unit_converter_page.dart';
 
 class ToolsPage extends StatefulWidget {
   const ToolsPage({super.key});
@@ -16,15 +18,14 @@ class ToolsPage extends StatefulWidget {
   State<ToolsPage> createState() => _ToolsPageState();
 }
 
-class _ToolsPageState extends State<ToolsPage> with TickerProviderStateMixin {
-  late TabController _tabController;
-  Map<String, dynamic> _toolStats = {};
+class _ToolsPageState extends State<ToolsPage>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _loadToolStats();
   }
 
   @override
@@ -46,25 +47,17 @@ class _ToolsPageState extends State<ToolsPage> with TickerProviderStateMixin {
       setState(() {
         _toolStats = {};
       });
-    }
-  }
+    }  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'Advanced Tools',
-          style: TextStyle(
-            fontFamily: 'Montserrat',
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        backgroundColor: Colors.deepPurple,
+        title: const Text('Tools'),
         bottom: TabBar(
           controller: _tabController,
-          tabs: [
-            Tab(icon: Icon(Icons.auto_awesome), text: 'AI Tools'),
+          tabs: const [
+            Tab(icon: Icon(Icons.auto_awesome), text: 'AI tools'),
             Tab(icon: Icon(Icons.build), text: 'Utilities'),
             Tab(icon: Icon(Icons.batch_prediction), text: 'Batch'),
           ],
@@ -73,243 +66,77 @@ class _ToolsPageState extends State<ToolsPage> with TickerProviderStateMixin {
       body: TabBarView(
         controller: _tabController,
         children: [
-          _buildAIToolsTab(),
-          _buildUtilitiesTab(),
-          _buildBatchToolsTab(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAIToolsTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildStatsCard(),
-          SizedBox(height: 20),
-          Text(
-            'AI-Powered Tools',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'Montserrat',
-            ),
-          ),
-          SizedBox(height: 16),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
+          ListView(
             children: [
-              _buildToolCard(
-                title: 'AI Art Generator',
-                subtitle: 'Create stunning artwork',
+              _toolTile(
                 icon: Icons.palette,
-                gradient: [Colors.purple, Colors.pink],
-                stats: '${_toolStats["ai_art_generated"] ?? 0} created',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => AIArtGeneratorPage()),
-                ),
+                title: 'AI art generator',
+                subtitle:
+                    'Unavailable: no image-generation provider is configured.',
+                onTap: () => _openPage(const AIArtGeneratorPage()),
               ),
-              _buildToolCard(
-                title: 'Text Translator',
-                subtitle: 'Multi-language support',
+              _toolTile(
                 icon: Icons.translate,
-                gradient: [Colors.blue, Colors.teal],
-                stats: '${_toolStats["texts_translated"] ?? 0} translated',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => TextTranslatorPage()),
-                ),
+                title: 'Text translator',
+                subtitle:
+                    'Translate on-device after downloading language models.',
+                onTap: () => _openPage(const TextTranslatorPage()),
               ),
-              _buildToolCard(
-                title: 'OCR Scanner',
-                subtitle: 'Extract text from images',
+              _toolTile(
                 icon: Icons.text_fields,
-                gradient: [Colors.orange, Colors.red],
-                stats: 'Smart recognition',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => OCRScannerPage()),
-                ),
+                title: 'OCR scanner',
+                subtitle: 'Recognize Latin text on-device on Android and iOS.',
+                onTap: () => _openPage(const OCRScannerPage()),
               ),
-              _buildToolCard(
-                title: 'Poster Creator',
-                subtitle: 'Professional designs',
+              _toolTile(
                 icon: Icons.photo_size_select_actual,
-                gradient: [Colors.green, Colors.lime],
-                stats: 'Multiple templates',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => PosterCreatorPage()),
-                ),
+                title: 'Poster creator',
+                subtitle: 'Create a local poster and export it as a PNG.',
+                onTap: () => _openPage(const PosterCreatorPage()),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUtilitiesTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Utility Tools',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'Montserrat',
-            ),
-          ),
-          SizedBox(height: 16),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
+          ListView(
             children: [
-              _buildToolCard(
-                title: 'QR Generator',
-                subtitle: 'Create QR codes',
+              _toolTile(
                 icon: Icons.qr_code,
-                gradient: [Colors.indigo, Colors.blue],
-                stats: '${_toolStats["qr_codes_generated"] ?? 0} generated',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => QRGeneratorPage()),
-                ),
+                title: 'QR code generator',
+                subtitle: 'Generate and save a real QR code image.',
+                onTap: () => _openPage(const QRGeneratorPage()),
               ),
-              _buildToolCard(
-                title: 'Color Picker',
-                subtitle: 'Extract colors',
-                icon: Icons.colorize,
-                gradient: [Colors.pink, Colors.purple],
-                stats: 'From any image',
-                onTap: () => _showColorPicker(),
-              ),
-              _buildToolCard(
-                title: 'Unit Converter',
-                subtitle: 'Length, weight, temp',
-                icon: Icons.straighten,
-                gradient: [Colors.teal, Colors.cyan],
-                stats: 'Multiple units',
-                onTap: () => _showUnitConverter(),
-              ),
-              _buildToolCard(
-                title: 'Password Gen',
-                subtitle: 'Secure passwords',
+              _toolTile(
                 icon: Icons.security,
-                gradient: [Colors.red, Colors.orange],
-                stats: 'Cryptographically secure',
-                onTap: () => _showPasswordGenerator(),
+                title: 'Password generator',
+                subtitle: 'Generate and copy a secure password locally.',
+                onTap: () => _openPage(const PasswordGeneratorPage()),
+              ),
+              _toolTile(
+                icon: Icons.straighten,
+                title: 'Unit converter',
+                subtitle: 'Convert length, weight, and temperature.',
+                onTap: () => _openPage(const UnitConverterPage()),
+              ),
+              _toolTile(
+                icon: Icons.text_snippet,
+                title: 'Text utilities',
+                subtitle: 'Base64, JSON, regex matches, and Lorem Ipsum.',
+                onTap: () => _openPage(const TextUtilitiesPage()),
+              ),
+              _toolTile(
+                icon: Icons.colorize,
+                title: 'Image color picker',
+                subtitle: 'Tap an image to sample and copy a pixel color.',
+                onTap: () => _openPage(const ImageColorPickerPage()),
               ),
             ],
           ),
-          SizedBox(height: 20),
-          _buildQuickActionsSection(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBatchToolsTab() {
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Card(
-            color: Colors.amber.shade50,
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Icon(Icons.star, color: Colors.amber, size: 32),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Premium Feature',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.amber.shade800,
-                          ),
-                        ),
-                        Text(
-                          'Batch processing requires premium subscription',
-                          style: TextStyle(
-                            color: Colors.amber.shade700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => _showUpgradeDialog(),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: Text('Upgrade'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(height: 20),
-          Text(
-            'Batch Processing Tools',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              fontFamily: 'Montserrat',
-            ),
-          ),
-          SizedBox(height: 16),
-          GridView.count(
-            crossAxisCount: 1,
-            shrinkWrap: true,
-            physics: NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 12,
-            mainAxisSpacing: 12,
-            childAspectRatio: 3,
+          ListView(
             children: [
-              _buildBatchToolCard(
-                title: 'Batch Resize',
-                subtitle: 'Resize multiple images at once',
+              _toolTile(
                 icon: Icons.photo_size_select_large,
-                onTap: () => _showPremiumRequired(),
-              ),
-              _buildBatchToolCard(
-                title: 'Batch Format Convert',
-                subtitle: 'Convert between image formats',
-                icon: Icons.transform,
-                onTap: () => _showPremiumRequired(),
-              ),
-              _buildBatchToolCard(
-                title: 'Batch Watermark',
-                subtitle: 'Add watermarks to multiple images',
-                icon: Icons.branding_watermark,
-                onTap: () => _showPremiumRequired(),
-              ),
-              _buildBatchToolCard(
-                title: 'Batch Background Removal',
-                subtitle: 'Remove backgrounds from multiple images',
-                icon: Icons.layers_clear,
-                onTap: () => _showPremiumRequired(),
+                title: 'Batch image processing',
+                subtitle: 'Resize and convert selected images locally.',
+                onTap: () => _openPage(const BatchProcessorPage()),
               ),
             ],
           ),
@@ -318,81 +145,10 @@ class _ToolsPageState extends State<ToolsPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildStatsCard() {
-    return Card(
-      elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        padding: EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          gradient: LinearGradient(
-            colors: [Colors.deepPurple, Colors.purple],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Your Activity',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildStatItem('Images', '${_toolStats["images_edited"] ?? 0}',
-                    Icons.image),
-                _buildStatItem('AI Art',
-                    '${_toolStats["ai_art_generated"] ?? 0}', Icons.palette),
-                _buildStatItem('Translations',
-                    '${_toolStats["texts_translated"] ?? 0}', Icons.translate),
-                _buildStatItem('QR Codes',
-                    '${_toolStats["qr_codes_generated"] ?? 0}', Icons.qr_code),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatItem(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white70, size: 20),
-        SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        Text(
-          label,
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: 10,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildToolCard({
+  Widget _toolTile({
+    required IconData icon,
     required String title,
     required String subtitle,
-    required IconData icon,
-    required List<Color> gradient,
-    required String stats,
     required VoidCallback onTap,
   }) {
     return Card(
@@ -831,7 +587,6 @@ class _ToolsPageState extends State<ToolsPage> with TickerProviderStateMixin {
           SizedBox(width: 8),
           Expanded(child: Text(text, style: TextStyle(fontSize: 14))),
         ],
-      ),
-    );
+      ),    );
   }
 }

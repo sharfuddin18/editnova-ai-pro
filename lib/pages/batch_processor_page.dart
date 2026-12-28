@@ -1,12 +1,8 @@
-import 'dart:convert';
-
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart';
+import 'package:file_picker/file_picker.dart';
 
 import '../network/api_config.dart';
-import '../network/auth_session.dart';
-
 class BatchProcessorPage extends StatefulWidget {
   const BatchProcessorPage({super.key});
 
@@ -16,9 +12,10 @@ class BatchProcessorPage extends StatefulWidget {
 
 class _BatchProcessorPageState extends State<BatchProcessorPage> {
   List<PlatformFile> _files = [];
-  String _operation = 'enhance';
-  bool _loading = false;
-  String _status = '';
+  int _maxDimension = 1600;
+  String _format = 'PNG';
+  bool _isProcessing = false;
+  String? _status;
 
   Future<void> _chooseFiles() async {
     final result = await FilePicker.platform.pickFiles(allowMultiple: true, type: FileType.any);
@@ -51,18 +48,66 @@ class _BatchProcessorPageState extends State<BatchProcessorPage> {
       }
       final response = await http.post(ApiConfig.endpoint('/api/batch-process'), headers: {'Content-Type': 'application/json', ...authHeaders}, body: jsonEncode({'fileIds': fileIds, 'operation': _operation}));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200) throw Exception(data['message']);
-      if (!mounted) return;
-      setState(() => _status = 'Job ${data['jobId']} queued for ${data['total']} files.');
-    } catch (_) {
-      _notify('Batch service is unavailable. Check the backend connection.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      if (response.statusCode != 200) throw Exception(data['message']);      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to select images: $error')),
+      );
     }
   }
 
-  void _notify(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  Future<void> _processImages() async {
+    if (_files.isEmpty || _isProcessing) return;
+    setState(() {
+      _isProcessing = true;
+      _status = 'Preparing ${_files.length} image(s)...';
+    });
+
+    var saved = 0;
+    var failed = 0;
+    var canceled = 0;
+    for (final file in _files) {
+      try {
+        final bytes = file.bytes;
+        if (bytes == null) {
+          failed++;
+          continue;
+        }
+        final output = await compute(
+          resizeAndEncodeImage,
+          BatchImageRequest(
+            bytes: bytes,
+            maxDimension: _maxDimension,
+            format: _format,
+          ),
+        );
+        final baseName = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
+        final extension = _format.toLowerCase() == 'jpeg' ? 'jpg' : 'png';
+        final path = await FilePicker.platform.saveFile(
+          dialogTitle: 'Save processed ${file.name}',
+          fileName: '${baseName}_$_maxDimension.$extension',
+          bytes: output,
+        );
+        if (path != null || kIsWeb) {
+          saved++;
+        } else {
+          canceled++;
+        }
+      } catch (_) {
+        failed++;
+      }
+      if (mounted) {
+        setState(
+          () => _status =
+              'Processed ${saved + failed + canceled} of ${_files.length}',
+        );
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _isProcessing = false;
+      _status = 'Saved: $saved · Failed: $failed · Canceled: $canceled';
+    });
   }
 
   @override
@@ -79,6 +124,5 @@ class _BatchProcessorPageState extends State<BatchProcessorPage> {
       const SizedBox(height: 16),
       FilledButton.icon(onPressed: _loading ? null : _process, icon: _loading ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.play_arrow), label: Text(_loading ? 'Queueing...' : 'Start batch job')),
       if (_status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 20), child: Card(child: Padding(padding: const EdgeInsets.all(16), child: Text(_status)))),
-    ]));
-  }
+    ]));  }
 }

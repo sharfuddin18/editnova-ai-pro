@@ -1,16 +1,20 @@
-class ApiConfig {
-  const ApiConfig._();
+import 'package:flutter/foundation.dart';
 
-  static const String baseUrl = String.fromEnvironment(
-    'EDITNOVA_API_URL',
-    defaultValue: 'http://localhost:5001',
-  );
+const _configuredApiBaseUrl = String.fromEnvironment('EDITNOVA_API_BASE_URL');
 
-  static Uri endpoint(String path) {
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
-    final normalizedPath = path.startsWith('/') ? path : '/$path';
-    return Uri.parse('$normalizedBase$normalizedPath');
+String get apiBaseUrl {
+  final configured = _configuredApiBaseUrl.trim();
+  if (configured.isNotEmpty) {
+    return configured.replaceFirst(RegExp(r'/+$'), '');
   }
+
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return 'http://10.0.2.2:5001';
+  }
+  return 'http://localhost:5001';
+}
+
+Uri apiUri(String endpoint) {
+  final normalizedEndpoint = endpoint.replaceFirst(RegExp(r'^/+'), '');
+  return Uri.parse('$apiBaseUrl/api/$normalizedEndpoint');
 }

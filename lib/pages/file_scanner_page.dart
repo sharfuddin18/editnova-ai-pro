@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
-import 'dart:convert';
-import '../network/api_config.dart';
 
 class FileScannerPage extends StatefulWidget {
   const FileScannerPage({super.key});
@@ -11,71 +8,17 @@ class FileScannerPage extends StatefulWidget {
   State<FileScannerPage> createState() => _FileScannerPageState();
 }
 
-class _FileScannerPageState extends State<FileScannerPage>
-    with TickerProviderStateMixin {
+class _FileScannerPageState extends State<FileScannerPage> {
   final List<ScannedFile> _scannedFiles = [];
-  bool _isScanning = false;
-  late AnimationController _scanAnimationController;
-  late AnimationController _pulseController;
-
-  @override
-  void initState() {
-    super.initState();
-    _scanAnimationController = AnimationController(
-      duration: Duration(seconds: 2),
-      vsync: this,
-    );
-    _pulseController = AnimationController(
-      duration: Duration(milliseconds: 1500),
-      vsync: this,
-    );
-  }
-
-  @override
-  void dispose() {
-    _scanAnimationController.dispose();
-    _pulseController.dispose();
-    super.dispose();
-  }
 
   Future<void> _pickAndScanFile() async {
-    FilePickerResult? result = await FilePicker.platform.pickFiles(
-      allowMultiple: true,
-      type: FileType.any,
-    );
-
-    if (result != null) {
-      setState(() {
-        _isScanning = true;
-      });
-
-      _scanAnimationController.repeat();
-      _pulseController.repeat(reverse: true);
-
-      for (PlatformFile file in result.files) {
-        await _scanSingleFile(file);
-        await Future.delayed(Duration(milliseconds: 800)); // Simulate scan time
-      }
-
-      setState(() {
-        _isScanning = false;
-      });
-
-      _scanAnimationController.stop();
-      _pulseController.stop();
-    }
-  }
-
-  Future<void> _scanSingleFile(PlatformFile file) async {
     try {
-      final request = http.MultipartRequest('POST', ApiConfig.endpoint('/api/scan-file'));
-      request.fields['filename'] = file.name;
-      if (file.path != null) {
-        request.files.add(await http.MultipartFile.fromPath('file', file.path!));
-      } else if (file.bytes != null) {
-        request.files.add(http.MultipartFile.fromBytes('file', file.bytes!, filename: file.name));
-      }
-      final response = await http.Response.fromStream(await request.send());
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        type: FileType.any,
+      );
+
+      if (result == null || !mounted) return;
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
@@ -99,8 +42,7 @@ class _FileScannerPageState extends State<FileScannerPage>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not scan ${file.name}. Check the backend connection.')),
-      );
-    }
+      );    }
   }
 
   void _clearHistory() {
@@ -114,7 +56,7 @@ class _FileScannerPageState extends State<FileScannerPage>
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'File Scanner Pro',
+          'File Scanner',
           style: TextStyle(
             fontFamily: 'Montserrat',
             fontWeight: FontWeight.bold,
@@ -144,57 +86,22 @@ class _FileScannerPageState extends State<FileScannerPage>
             ),
             child: Column(
               children: [
-                AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (context, child) {
-                    return Transform.scale(
-                      scale: _isScanning
-                          ? 1.0 + (_pulseController.value * 0.1)
-                          : 1.0,
-                      child: Container(
-                        width: 120,
-                        height: 120,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3),
-                            width: 2,
-                          ),
-                        ),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            if (_isScanning)
-                              AnimatedBuilder(
-                                animation: _scanAnimationController,
-                                builder: (context, child) {
-                                  return Transform.rotate(
-                                    angle:
-                                        _scanAnimationController.value * 6.28,
-                                    child: Icon(
-                                      Icons.radar,
-                                      size: 50,
-                                      color: Colors.white,
-                                    ),
-                                  );
-                                },
-                              ),
-                            if (!_isScanning)
-                              Icon(
-                                Icons.security,
-                                size: 50,
-                                color: Colors.white,
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                Container(
+                  width: 120,
+                  height: 120,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.3),
+                      width: 2,
+                    ),
+                  ),
+                  child: Icon(Icons.gpp_maybe, size: 50, color: Colors.white),
                 ),
                 SizedBox(height: 16),
                 Text(
-                  _isScanning ? 'Scanning Files...' : 'Ready to Scan',
+                  'Security Scan Unavailable',
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
@@ -204,9 +111,7 @@ class _FileScannerPageState extends State<FileScannerPage>
                 ),
                 SizedBox(height: 8),
                 Text(
-                  _isScanning
-                      ? 'Analyzing for threats and malware'
-                      : 'Tap below to select files for security scan',
+                  'No scanning service is configured. Selected file contents are not analyzed.',
                   style: TextStyle(
                     fontSize: 14,
                     color: Colors.white70,
@@ -225,11 +130,10 @@ class _FileScannerPageState extends State<FileScannerPage>
               width: double.infinity,
               height: 56,
               child: ElevatedButton.icon(
-                onPressed: _isScanning ? null : _pickAndScanFile,
-                icon: Icon(
-                    _isScanning ? Icons.hourglass_empty : Icons.file_upload),
+                onPressed: _pickAndScanFile,
+                icon: Icon(Icons.file_upload),
                 label: Text(
-                  _isScanning ? 'Scanning...' : 'Select Files to Scan',
+                  'Select Files',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -237,7 +141,7 @@ class _FileScannerPageState extends State<FileScannerPage>
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _isScanning ? Colors.grey : Colors.indigo,
+                  backgroundColor: Colors.indigo,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -254,14 +158,10 @@ class _FileScannerPageState extends State<FileScannerPage>
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          Icons.folder_open,
-                          size: 64,
-                          color: Colors.grey,
-                        ),
+                        Icon(Icons.folder_open, size: 64, color: Colors.grey),
                         SizedBox(height: 16),
                         Text(
-                          'No files scanned yet',
+                          'No files selected',
                           style: TextStyle(
                             fontSize: 18,
                             color: Colors.grey,
@@ -270,7 +170,7 @@ class _FileScannerPageState extends State<FileScannerPage>
                         ),
                         SizedBox(height: 8),
                         Text(
-                          'Select files to start security scanning',
+                          'Selected files will be marked unverified because no scan service is available.',
                           style: TextStyle(
                             fontSize: 14,
                             color: Colors.grey.shade600,
@@ -317,8 +217,7 @@ class _FileScannerPageState extends State<FileScannerPage>
                                           ? Colors.grey
                                           : file.isSafe!
                                             ? Colors.green
-                                            : Colors.red,
-                                      size: 24,
+                                            : Colors.red,                                      size: 24,
                                     ),
                                   ),
                                   SizedBox(width: 12),
@@ -347,9 +246,12 @@ class _FileScannerPageState extends State<FileScannerPage>
                                                 color: Colors.grey.shade600,
                                               ),
                                             ),
-                                            Text(' • ',
-                                                style: TextStyle(
-                                                    color: Colors.grey)),
+                                            Text(
+                                              ' • ',
+                                              style: TextStyle(
+                                                color: Colors.grey,
+                                              ),
+                                            ),
                                             Text(
                                               file.extension.toUpperCase(),
                                               style: TextStyle(
@@ -369,8 +271,7 @@ class _FileScannerPageState extends State<FileScannerPage>
                                       Text(
                                         file.isSafe == null
                                           ? 'NOT SCANNED'
-                                          : file.isSafe!
-                                            ? 'SAFE'
+                                          : file.isSafe!                                            ? 'SAFE'
                                             : 'THREAT',
                                         style: TextStyle(
                                           fontSize: 12,
@@ -379,11 +280,12 @@ class _FileScannerPageState extends State<FileScannerPage>
                                               ? Colors.grey
                                               : file.isSafe!
                                                 ? Colors.green
-                                                : Colors.red,
-                                        ),
+                                                : Colors.red,                                        ),
                                       ),
                                       Text(
-                                        '${file.scanTime.toStringAsFixed(1)}s',
+                                        file.scanTime == null
+                                            ? 'No verdict'
+                                            : '${file.scanTime!.toStringAsFixed(1)}s',
                                         style: TextStyle(
                                           fontSize: 10,
                                           color: Colors.grey,
@@ -418,13 +320,15 @@ class _FileScannerPageState extends State<FileScannerPage>
                                         ),
                                       ),
                                       SizedBox(height: 4),
-                                      ...file.threats.map((threat) => Text(
-                                            '• $threat',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: Colors.red.shade700,
-                                            ),
-                                          )),
+                                      ...file.threats.map(
+                                        (threat) => Text(
+                                          '• $threat',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.red.shade700,
+                                          ),
+                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -455,7 +359,7 @@ class ScannedFile {
   final String extension;
   final bool? isSafe;
   final List<String> threats;
-  final double scanTime;
+  final double? scanTime;
   final DateTime scanDate;
 
   ScannedFile({
